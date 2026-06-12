@@ -1,0 +1,27 @@
+{
+  "name": "homebridge-yoto-player",
+  "version": "0.0.0",
+  "description": "Expose Yoto players to HomeKit via Homebridge (M1 spike — standalone, no Homebridge yet)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "spike": "node --env-file-if-exists=.env --import tsx scripts/spike.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "homebridge-plugin",
+    "yoto"
+  ],
+  "dependencies": {
+    "mqtt": "^5.10.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}
