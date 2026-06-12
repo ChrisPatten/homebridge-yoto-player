@@ -1,27 +1,42 @@
 import { describe, expect, it } from 'vitest';
 
-import { reconcileAccessories } from '../src/discovery.js';
+import { planReconcile } from '../src/discovery.js';
 
-describe('reconcileAccessories', () => {
-  it('registers newly discovered, keeps existing, prunes the gone', () => {
-    const cached = ['a', 'b', 'c'];
-    const discovered = ['b', 'c', 'd'];
-    const r = reconcileAccessories(cached, discovered);
-    expect(r.toRegister).toEqual(['d']);
-    expect(r.toUpdate).toEqual(['b', 'c']);
-    expect(r.toRemove).toEqual(['a']);
-  });
-
-  it('handles an empty cache (first launch)', () => {
-    const r = reconcileAccessories([], ['x', 'y']);
-    expect(r.toRegister).toEqual(['x', 'y']);
-    expect(r.toUpdate).toEqual([]);
+describe('planReconcile', () => {
+  it('wires discovered (online) and registers the new', () => {
+    const r = planReconcile(['a', 'b'], ['a', 'b', 'c'], []);
+    expect(r.toWire.sort()).toEqual(['a', 'b', 'c']);
     expect(r.toRemove).toEqual([]);
   });
 
-  it('prunes everything when nothing is discovered', () => {
-    const r = reconcileAccessories(['x', 'y'], []);
-    expect(r.toRegister).toEqual([]);
-    expect(r.toRemove).toEqual(['x', 'y']);
+  it('KEEPS a cached player that is absent from discovery (offline, not gone)', () => {
+    // 'b' is powered off so it drops out of /devices/mine — it must NOT be pruned.
+    const r = planReconcile(['a', 'b'], ['a'], []);
+    expect(r.toWire.sort()).toEqual(['a', 'b']);
+    expect(r.toRemove).toEqual([]);
+  });
+
+  it('removes ONLY players the user explicitly ignored', () => {
+    const r = planReconcile(['a', 'b'], ['a'], ['b']);
+    expect(r.toWire).toEqual(['a']);
+    expect(r.toRemove).toEqual(['b']);
+  });
+
+  it('does not wire an ignored player even when discovery still lists it', () => {
+    const r = planReconcile(['a', 'b'], ['a', 'b'], ['b']);
+    expect(r.toWire).toEqual(['a']);
+    expect(r.toRemove).toEqual(['b']);
+  });
+
+  it('handles first launch (nothing cached)', () => {
+    const r = planReconcile([], ['x', 'y'], []);
+    expect(r.toWire.sort()).toEqual(['x', 'y']);
+    expect(r.toRemove).toEqual([]);
+  });
+
+  it('keeps everyone when discovery returns nothing (all offline, not a wipe)', () => {
+    const r = planReconcile(['x', 'y'], [], []);
+    expect(r.toWire.sort()).toEqual(['x', 'y']);
+    expect(r.toRemove).toEqual([]);
   });
 });

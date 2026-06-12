@@ -22,7 +22,7 @@ import { YotoRestClient } from './api/yotoRestClient.js';
 import { AuthSession } from './auth/oauthClient.js';
 import { TokenStore } from './auth/tokenStore.js';
 import { YotoPlayerAccessory } from './accessories/yotoPlayerAccessory.js';
-import { reconcileAccessories } from './discovery.js';
+import { planReconcile } from './discovery.js';
 import { type ManagedPlayer, YotoMqttManager } from './mqtt/yotoMqttManager.js';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js';
 
@@ -159,55 +159,84 @@ export class YotoPlatform implements DynamicPlatformPlugin {
   }
 
   /**
-   * Register new accessories, update restored ones, prune those whose player is
-   * gone, and (re)build the live player wrappers. Returns the full managed set.
+   * Decide what to register/keep/remove, (re)build the live player wrappers, and
+   * return the full managed set. Absence from discovery means OFFLINE, not gone
+   * (offline players drop out of /devices/mine), so the only thing we unregister
+   * is a player the user explicitly excluded via `ignoredDevices`.
    */
-  private reconcileAndWire(devices: Device[]): ManagedPlayer[] {
-    const discoveredUuids = devices.map((d) => this.uuid(d.deviceId));
-    const { toRemove } = reconcileAccessories([...this.accessories.keys()], discoveredUuids);
+  private reconcileAndWire(discovered: Device[]): ManagedPlayer[] {
+    const discoveredById = new Map(discovered.map((d) => [d.deviceId, d] as const));
+    const cachedById = new Map<string, PlatformAccessory>();
+    for (const acc of this.accessories.values()) {
+      const id = acc.context.deviceId as string | undefined;
+      if (id) {
+        cachedById.set(id, acc);
+      }
+    }
 
-    for (const uuid of toRemove) {
-      const acc = this.accessories.get(uuid);
+    const { toWire, toRemove } = planReconcile(
+      [...cachedById.keys()],
+      [...discoveredById.keys()],
+      [...this.ignored],
+    );
+
+    for (const deviceId of toRemove) {
+      const acc = cachedById.get(deviceId);
       if (!acc) {
         continue;
       }
       this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [acc]);
-      this.accessories.delete(uuid);
-      const deviceId = acc.context.deviceId as string | undefined;
-      if (deviceId) {
-        this.players.delete(deviceId);
-        void this.manager?.removeDevice(deviceId);
-        this.log.info(`Removed player ${deviceId} (no longer on the account).`);
-      }
+      this.accessories.delete(acc.UUID);
+      this.players.delete(deviceId);
+      void this.manager?.removeDevice(deviceId);
+      this.log.info(`Removed player ${deviceId} (excluded via ignoredDevices).`);
     }
 
     const managed: ManagedPlayer[] = [];
-    for (const device of devices) {
-      const uuid = this.uuid(device.deviceId);
-      let acc = this.accessories.get(uuid);
-      if (!acc) {
-        acc = new this.api.platformAccessory(
-          device.name ?? 'Yoto Player',
-          uuid,
-          this.api.hap.Categories.SPEAKER,
-        );
-        acc.context.deviceId = device.deviceId;
-        this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [acc]);
-        this.accessories.set(uuid, acc);
-        this.log.info(`Added player ${device.deviceId} ("${device.name ?? '?'}").`);
-      } else if (this.options.updateAccessoryName && device.name && acc.displayName !== device.name) {
-        acc.displayName = device.name;
-        this.api.updatePlatformAccessories([acc]);
+    for (const deviceId of toWire) {
+      // Prefer the live discovery record; for a player that's merely offline this
+      // round, synthesize a minimal one from its cached accessory so it stays
+      // registered and reconnects when powered back on.
+      const device = discoveredById.get(deviceId) ?? {
+        deviceId,
+        name: cachedById.get(deviceId)?.displayName,
+      };
+      const player = this.ensurePlayer(device);
+      if (discoveredById.has(deviceId)) {
+        // Refresh presence from discovery's authoritative `online` flag; absent
+        // players are left to the MQTT heartbeat (Not Responding until they wake).
+        player.applyDiscovery(device);
       }
-
-      let player = this.players.get(device.deviceId);
-      if (!player) {
-        player = new YotoPlayerAccessory(this, acc, device);
-        this.players.set(device.deviceId, player);
-      }
-      managed.push({ deviceId: device.deviceId, accessory: player });
+      managed.push({ deviceId, accessory: player });
     }
     return managed;
+  }
+
+  /** Get-or-create the accessory and its wrapper for one device. */
+  private ensurePlayer(device: Device): YotoPlayerAccessory {
+    const uuid = this.uuid(device.deviceId);
+    let acc = this.accessories.get(uuid);
+    if (!acc) {
+      acc = new this.api.platformAccessory(
+        device.name ?? 'Yoto Player',
+        uuid,
+        this.api.hap.Categories.SPEAKER,
+      );
+      acc.context.deviceId = device.deviceId;
+      this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [acc]);
+      this.accessories.set(uuid, acc);
+      this.log.info(`Added player ${device.deviceId} ("${device.name ?? '?'}").`);
+    } else if (this.options.updateAccessoryName && device.name && acc.displayName !== device.name) {
+      acc.displayName = device.name;
+      this.api.updatePlatformAccessories([acc]);
+    }
+
+    let player = this.players.get(device.deviceId);
+    if (!player) {
+      player = new YotoPlayerAccessory(this, acc, device);
+      this.players.set(device.deviceId, player);
+    }
+    return player;
   }
 
   private async shutdown(): Promise<void> {

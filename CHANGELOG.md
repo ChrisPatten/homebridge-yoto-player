@@ -15,6 +15,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   pushes as a heartbeat with a status-poll staleness sweep). Offline players now
   reject control immediately as *Not Responding*. New pure `Liveness` tracker
   with unit tests.
+- **Offline players are no longer unregistered.** A powered-off player drops out
+  of REST discovery entirely, and the old "missing → prune" logic would have
+  deleted it from HomeKit (losing room/automations/name) on a restart. Absence is
+  now treated as offline (kept and shown Not Responding); the only thing that
+  unregisters an accessory is the user's `ignoredDevices` list. The removal log
+  line now states the real reason instead of "no longer on the account".
 
 ### Added
 - **M2 — Homebridge platform skeleton.** The plugin now registers as a dynamic
