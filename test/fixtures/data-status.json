@@ -1,0 +1,15 @@
+{
+  "status": {
+    "batteryLevel": "73",
+    "charging": "0",
+    "als": "1240",
+    "fwVersion": "2.23.4",
+    "productType": "v3e",
+    "cardInserted": "1",
+    "playingStatus": "1",
+    "nightlightMode": "off",
+    "userVolume": "8",
+    "volume": "8",
+    "day": "1"
+  }
+}

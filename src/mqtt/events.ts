@@ -10,7 +10,15 @@ function asString(v: unknown): string | undefined {
   if (v === undefined || v === null) {
     return undefined;
   }
-  return String(v);
+  if (typeof v === 'string') {
+    return v;
+  }
+  if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'bigint') {
+    return String(v);
+  }
+  // Payload scalars are strings/numbers/bools in practice; serialize anything
+  // unexpected rather than emitting "[object Object]".
+  return JSON.stringify(v);
 }
 
 function asNumber(v: unknown): number | undefined {
@@ -22,10 +30,11 @@ function asNumber(v: unknown): number | undefined {
 }
 
 function asBool(v: unknown): boolean | undefined {
-  if (v === undefined || v === null) {
+  const str = asString(v);
+  if (str === undefined) {
     return undefined;
   }
-  const s = String(v).toLowerCase();
+  const s = str.toLowerCase();
   if (s === 'true' || s === '1') {
     return true;
   }
@@ -122,7 +131,7 @@ export function parseResponse(raw: unknown): CommandResponse {
   const statusObj = (o.status ?? {}) as Record<string, unknown>;
   const status: Record<string, string> = {};
   for (const [k, v] of Object.entries(statusObj)) {
-    status[k] = String(v);
+    status[k] = asString(v) ?? '';
   }
   return {
     requestId: asString(o.requestId),

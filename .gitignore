@@ -2,5 +2,7 @@ node_modules/
 dist/
 .env
 .yoto-spike/
+.homebridge-dev/
+coverage/
 *.log
 .DS_Store

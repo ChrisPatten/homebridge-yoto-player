@@ -5,8 +5,8 @@
  * refresh (through AuthSession's mutex) and retry. Authorization headers are
  * never logged; only redacted forms are.
  */
-import { API_BASE } from '../settings.ts';
-import type { Device, DeviceListResponse, DeviceStatus } from './types.ts';
+import { API_BASE } from '../settings.js';
+import type { Device, DeviceListResponse, DeviceStatus } from './types.js';
 
 export interface TokenProvider {
   getAccessToken(): Promise<string>;

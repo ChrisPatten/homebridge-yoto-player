@@ -4,6 +4,10 @@
 **Date:** 2026-06-11
 **Status:** Ready to build
 
+> **M1/M2 annotations:** sections below carry inline notes where the M1 spike's
+> empirical findings (`docs/M1-FINDINGS.md`) corrected the original spec — see
+> §4.2, §6.1, §6.6, and §13. The build also targets Homebridge 2.0+ as ESM (§2).
+
 ---
 
 ## 1. Purpose & Goals
@@ -40,7 +44,7 @@ Build a Homebridge **dynamic platform plugin** in **TypeScript** that exposes al
 | Plugin identifier | `homebridge-yoto-player` |
 | Language | TypeScript, strict mode |
 | Node | Support all current LTS lines (≥ 20; test on 20/22/24) |
-| Homebridge | `>=1.8.0` peer dep; also declare `homebridge` 2.0 beta compat in `engines`/`package.json` per current plugin template |
+| Homebridge | **`^2.0.0` peer dep — ESM plugin.** (M2 decision, supersedes the original `>=1.8.0`.) The plugin ships as ESM compiled to `dist/`, loaded by Homebridge via `export default`; Homebridge 1.x loaded plugins through `require()` and is therefore not supported. |
 | Template | Start from `homebridge/homebridge-plugin-template` (gives correct `tsconfig`, eslint, build scripts, CI) |
 | License | Apache-2.0 |
 | Keywords | `homebridge-plugin` (mandatory for discovery), `yoto` |
@@ -104,6 +108,14 @@ Yoto has **deprecated the device-code flow** (there is a migration guide on yoto
 ```
 family:devices:view family:devices:control family:device-status:view offline_access
 ```
+
+> **M1 CORRECTION:** `family:device-status:view` is **not a real/grantable scope**
+> — requesting it fails with `access_denied` ("scopes that have not been
+> pre-approved"). Use `family:devices:view family:devices:control offline_access`.
+> Grantable scopes: family:library:view, family:library:manage, user:content:view,
+> user:icons:manage, user:content:manage, family:devices:view,
+> family:devices:control, family:view, offline_access. (See §6.1 for the
+> consequence: the deprecated REST status endpoint is unusable.)
 
 Optionally add `family:library:view` **only when** the user configures card shortcut switches (§5.6) — request the union of needed scopes at sign-in time based on config; if config changes to need a new scope, log a clear message telling the user to re-link.
 
@@ -194,7 +206,7 @@ Base: `https://api.yotoplay.com`, header `Authorization: Bearer <access_token>`.
 | Endpoint | Use |
 |---|---|
 | `GET /device-v2/devices/mine` | Discovery: `{ devices: [{ deviceId, name, online, ... }] }`. Poll every `discoveryPollMinutes` (default 10) to pick up renamed/added/removed players. |
-| `GET /device-v2/{deviceId}/status` | **Deprecated.** Bootstrap + temperature-only polling. Fields incl. `batteryLevelPercentage`, `isCharging`, `isOnline`, `temperatureCelcius`, `wifiStrength`, `nightlightMode`, `userVolumePercentage`, `cardInsertionState`. |
+| `GET /device-v2/{deviceId}/status` | **Deprecated AND unusable (M1).** Returns **403** `"User does not have required scope(s): 'family:device-status:view'"`, and that scope is not grantable (§4.2). Treat as gone. Temperature must come from **MQTT** instead (the bare `device/{id}/status` topic carries `batteryTemp`/`accelTemp`). Fields it _would_ have: `batteryLevelPercentage`, `isCharging`, `isOnline`, `temperatureCelcius`, `wifiStrength`, `nightlightMode`, `userVolumePercentage`, `cardInsertionState`. |
 | `GET /device-v2/{deviceId}/config` | Read player config/name/firmware at startup. |
 | `POST /device-v2/{deviceId}/command/status` | REST command bridge — note (per yoto_api findings): this is **acked but does not trigger an MQTT status push**; use the MQTT `command/status/request` topic instead for refreshes. Keep REST command path as fallback if MQTT is down. |
 | `GET /content/mine` | (optional scope) card library for the custom-UI card picker. |
@@ -244,6 +256,12 @@ Commands used: `card/start`, `card/stop`, `card/pause`, `card/resume`, `volume/s
 ### 6.6 Volume semantics
 
 Player has system volume and user volume with a max cap (night mode lowers `volumeMax`, commonly 8/16 internally). HomeKit shows 0–100. Convert: `homekitVol = round(100 * volume / volumeMax)` from events; on set, send `command/volume/set` with `{"volume": round(target)}` where target is 0–100 (the official sample sends small ints like `3`, suggesting the set payload may be in native steps — **verify empirically during M1**: send 50 and observe the resulting `events.volume/volumeMax`; adjust scaling to whichever interpretation round-trips. Encode the answer in one function `toDeviceVolume()` with a comment and a unit test).
+
+> **M1 RESOLVED (§13 Q1):** the `volume/set` payload is a **0–100 percentage**
+> (NOT native steps). The device stores native steps (`volumeMax` ~16, and
+> `volumeMax` drops in night mode) and reports those in events. So `toDeviceVolume`
+> = identity (clamped 0–100); read direction `fromDeviceVolume` = `round(100 *
+> volume / volumeMax)`. Locked in `src/mqtt/events.ts` + `test/volume.test.ts`.
 
 ### 6.7 Card start URIs
 
@@ -360,8 +378,20 @@ Plus `layout` for grouping (Account / Controls / Sensors / Shortcuts / Advanced)
 
 ## 13. Open Questions for the Implementer to Verify Empirically
 
-1. Volume set payload units (0–100 vs native steps) — §6.6.
-2. Topic leading slash — §6.2 (docs inconsistent; sample code has none).
-3. Whether `card/resume` with no prior card context is a safe no-op (expected: FAIL response — handle it).
-4. Whether `nightlightMode` reflects `ambients/set` colors on all models or only dedicated-nightlight models (drives whether the Lightbulb reads back state or stays write-optimistic).
-5. MQTT broker behavior at access-token expiry (mid-session disconnect vs. silent drop) — tune the proactive reconnect timing accordingly.
+Resolved against real v3e hardware (fw 2.23.4) in M1 — see `docs/M1-FINDINGS.md`
+for evidence. Each resolved answer is locked by a code comment + unit test.
+
+- [x] **Q1 — Volume set payload units** (§6.6): **0–100 percentage** (identity
+  on set; scale vs `volumeMax` on read). `src/mqtt/events.ts`, `test/volume.test.ts`.
+- [x] **Q2 — Topic leading slash** (§6.2): **no leading slash.** Firmware
+  dual-publishes `data/events`+`events` and `data/status`+`status`; the `data/*`
+  variants are canonical (the plugin subscribes to `data/events`, `data/status`,
+  `response`). `src/mqtt/yotoMqttClient.ts`.
+- [x] **Q3 — `card/resume` with no prior card** : returns **OK** and resumes the
+  last card (NOT the expected FAIL). PLAY-from-stopped is treated as a safe
+  resume. `src/accessories/yotoPlayerAccessory.ts`.
+- [x] **Q4 — Does `nightlightMode` read back `ambients/set`?** : **No** — they are
+  independent fields, so the M3 ambient Lightbulb must be write-optimistic.
+- [ ] **Q5 — MQTT broker behavior at access-token expiry** : **still open.**
+  Needs a long-running session. M2 ships a conservative proactive token-cycle
+  (`scheduleTokenCycle` in `yotoMqttClient.ts`); tune the buffer once resolved.

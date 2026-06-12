@@ -1,0 +1,202 @@
+{
+  "pluginAlias": "YotoPlayer",
+  "pluginType": "platform",
+  "singular": true,
+  "customUi": false,
+  "headerDisplay": "Expose your Yoto players to HomeKit. After saving, account linking will move into a custom UI (coming soon); for now seed tokens with the bundled `link` script. See the README.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "default": "Yoto",
+        "required": true,
+        "description": "Plugin name shown in the Homebridge log."
+      },
+      "clientId": {
+        "title": "Yoto OAuth Client ID",
+        "type": "string",
+        "description": "Optional: your own Yoto OAuth public client ID. Leave blank to use the plugin's built-in app."
+      },
+      "playPauseSwitch": {
+        "title": "Play switch",
+        "type": "boolean",
+        "default": true,
+        "description": "Expose a simple Play/Pause Switch (the control Siri & automations use most reliably)."
+      },
+      "volumeControl": {
+        "title": "Volume control style",
+        "type": "string",
+        "default": "lightbulb",
+        "oneOf": [
+          { "title": "None", "enum": ["none"] },
+          { "title": "Lightbulb (brightness = volume)", "enum": ["lightbulb"] },
+          { "title": "Fan (speed = volume)", "enum": ["fan"] }
+        ],
+        "description": "How to expose volume. The Home app cannot show speaker volume directly; a Lightbulb or Fan is the workaround. (Lightbulb/Fan variants arrive in a later release; for now this only toggles the SmartSpeaker Volume characteristic on/off.)"
+      },
+      "exposeNightlight": {
+        "title": "Ambient LED (nightlight)",
+        "type": "boolean",
+        "default": true,
+        "description": "Expose the ambient LED as a color Lightbulb. (Not yet implemented — placeholder.)"
+      },
+      "exposeBattery": {
+        "title": "Battery",
+        "type": "boolean",
+        "default": true,
+        "description": "Expose battery level and charging state. (Not yet implemented — placeholder.)"
+      },
+      "exposeTemperature": {
+        "title": "Temperature sensor",
+        "type": "boolean",
+        "default": false,
+        "description": "Expose the player's temperature. (Not yet implemented — placeholder.)"
+      },
+      "temperaturePollMinutes": {
+        "title": "Temperature poll interval (minutes)",
+        "type": "integer",
+        "default": 5,
+        "minimum": 1,
+        "maximum": 60,
+        "condition": { "functionBody": "return model.exposeTemperature === true;" }
+      },
+      "exposeAmbientLight": {
+        "title": "Ambient light sensor",
+        "type": "boolean",
+        "default": false,
+        "description": "Expose the ambient light sensor (approximate). (Not yet implemented — placeholder.)"
+      },
+      "exposeCardSensor": {
+        "title": "Card-inserted sensor",
+        "type": "boolean",
+        "default": false,
+        "description": "Expose an Occupancy sensor that is active when a card is inserted. (Not yet implemented — placeholder.)"
+      },
+      "exposeOnlineSensor": {
+        "title": "Online sensor",
+        "type": "boolean",
+        "default": false,
+        "description": "Expose a Contact sensor reflecting player connectivity. (Not yet implemented — placeholder.)"
+      },
+      "sleepTimerSwitch": {
+        "title": "Sleep timer switch",
+        "type": "boolean",
+        "default": false,
+        "description": "Expose a Switch that starts/stops a sleep timer. (Not yet implemented — placeholder.)"
+      },
+      "sleepTimerMinutes": {
+        "title": "Sleep timer length (minutes)",
+        "type": "integer",
+        "default": 30,
+        "minimum": 1,
+        "maximum": 480,
+        "condition": { "functionBody": "return model.sleepTimerSwitch === true;" }
+      },
+      "cardShortcuts": {
+        "title": "Card shortcuts",
+        "type": "array",
+        "description": "Each entry becomes a Switch that starts a specific card. (Not yet implemented — placeholder.)",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": { "title": "Switch name", "type": "string", "required": true },
+            "cardId": { "title": "Card ID", "type": "string", "required": true },
+            "deviceName": { "title": "Player name", "type": "string", "description": "Blank = first player." },
+            "chapterKey": { "title": "Chapter key", "type": "string" },
+            "trackKey": { "title": "Track key", "type": "string" }
+          }
+        }
+      },
+      "statusRequestSeconds": {
+        "title": "Status request interval (seconds)",
+        "type": "integer",
+        "default": 60,
+        "minimum": 15,
+        "maximum": 600,
+        "description": "How often to request a telemetry refresh over MQTT (status is never pushed spontaneously)."
+      },
+      "discoveryPollMinutes": {
+        "title": "Discovery poll interval (minutes)",
+        "type": "integer",
+        "default": 10,
+        "minimum": 1,
+        "maximum": 1440,
+        "description": "How often to re-list players to pick up added/removed/renamed devices."
+      },
+      "ignoredDevices": {
+        "title": "Ignored devices",
+        "type": "array",
+        "items": { "type": "string", "title": "Device ID" },
+        "description": "Device IDs to skip entirely."
+      },
+      "updateAccessoryName": {
+        "title": "Update accessory name from Yoto",
+        "type": "boolean",
+        "default": false,
+        "description": "Rename HomeKit accessories to match the player name on each discovery."
+      },
+      "debug": {
+        "title": "Debug logging",
+        "type": "boolean",
+        "default": false,
+        "description": "Emit verbose plugin logs (also enable Homebridge debug mode to see them)."
+      }
+    }
+  },
+  "layout": [
+    {
+      "type": "fieldset",
+      "title": "Account",
+      "expandable": true,
+      "expanded": true,
+      "items": ["name", "clientId"]
+    },
+    {
+      "type": "fieldset",
+      "title": "Controls",
+      "expandable": true,
+      "items": ["playPauseSwitch", "volumeControl", "exposeNightlight"]
+    },
+    {
+      "type": "fieldset",
+      "title": "Sensors",
+      "expandable": true,
+      "items": [
+        "exposeBattery",
+        "exposeTemperature",
+        "temperaturePollMinutes",
+        "exposeAmbientLight",
+        "exposeCardSensor",
+        "exposeOnlineSensor"
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Shortcuts & Sleep Timer",
+      "expandable": true,
+      "items": [
+        "sleepTimerSwitch",
+        "sleepTimerMinutes",
+        {
+          "key": "cardShortcuts",
+          "type": "array",
+          "items": ["cardShortcuts[].name", "cardShortcuts[].cardId", "cardShortcuts[].deviceName", "cardShortcuts[].chapterKey", "cardShortcuts[].trackKey"]
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Advanced",
+      "expandable": true,
+      "items": [
+        "statusRequestSeconds",
+        "discoveryPollMinutes",
+        "ignoredDevices",
+        "updateAccessoryName",
+        "debug"
+      ]
+    }
+  ]
+}

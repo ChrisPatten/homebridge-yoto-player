@@ -5,6 +5,16 @@
  * them authoritative. All endpoints/URLs verified against yoto.dev (2026-06-12).
  */
 
+/**
+ * Homebridge registration identifiers.
+ * - PLATFORM_NAME must equal `config.schema.json`'s `pluginAlias` and the
+ *   `platform` key users put in their Homebridge config.
+ * - PLUGIN_NAME must equal the npm package `name`; it is the first arg to
+ *   register/unregister PlatformAccessories calls.
+ */
+export const PLATFORM_NAME = 'YotoPlayer';
+export const PLUGIN_NAME = 'homebridge-yoto-player';
+
 /** OAuth identity host (Auth0). */
 export const AUTH_BASE = 'https://login.yotoplay.com';
 export const AUTHORIZE_URL = `${AUTH_BASE}/authorize`;

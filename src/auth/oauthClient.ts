@@ -7,8 +7,8 @@
  * token. This module only performs the network exchange; persistence is the
  * tokenStore's job, and the spike wires them in the correct order.
  */
-import { AUDIENCE, AUTHORIZE_URL, REDIRECT_URI, SCOPES, TOKEN_REFRESH_BUFFER_SECONDS, TOKEN_URL } from '../settings.ts';
-import { type StoredTokens, TokenStore } from './tokenStore.ts';
+import { AUDIENCE, AUTHORIZE_URL, REDIRECT_URI, SCOPES, TOKEN_REFRESH_BUFFER_SECONDS, TOKEN_URL } from '../settings.js';
+import { type StoredTokens, TokenStore } from './tokenStore.js';
 
 export interface TokenResponse {
   access_token: string;

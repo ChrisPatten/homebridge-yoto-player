@@ -29,6 +29,15 @@ export class TokenStore {
     return new TokenStore(join(process.cwd(), '.yoto-spike', 'tokens.json'));
   }
 
+  /**
+   * Plugin location: `<storagePath>/yoto-player/tokens.json` — MUST live inside
+   * the Homebridge storage dir (CLAUDE.md #6 / spec §4.4). Pass
+   * `api.user.storagePath()`.
+   */
+  static forStoragePath(storagePath: string): TokenStore {
+    return new TokenStore(join(storagePath, 'yoto-player', 'tokens.json'));
+  }
+
   load(): StoredTokens | null {
     try {
       const raw = readFileSync(this.filePath, 'utf8');

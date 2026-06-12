@@ -10,16 +10,14 @@
  * Flow: load/refresh tokens → (link if needed) → list devices → pick one →
  * bootstrap via REST → connect MQTT → live print + interactive REPL.
  */
-import { createServer } from 'node:http';
 import * as readline from 'node:readline/promises';
 import { stdin, stdout } from 'node:process';
 
-import { AuthSession, buildAuthorizeUrl } from '../src/auth/oauthClient.ts';
-import { generatePkcePair } from '../src/auth/pkce.ts';
-import { TokenStore } from '../src/auth/tokenStore.ts';
-import { YotoRestClient } from '../src/api/yotoRestClient.ts';
-import type { Device } from '../src/api/types.ts';
-import { YotoMqttClient } from '../src/mqtt/yotoMqttClient.ts';
+import { AuthSession } from '../src/auth/oauthClient.js';
+import { TokenStore } from '../src/auth/tokenStore.js';
+import { YotoRestClient } from '../src/api/yotoRestClient.js';
+import type { Device } from '../src/api/types.js';
+import { YotoMqttClient } from '../src/mqtt/yotoMqttClient.js';
 import {
   hexToRgb,
   pause,
@@ -31,109 +29,14 @@ import {
   setVolume,
   startCard,
   stop,
-} from '../src/mqtt/commands.ts';
-import { REDIRECT_HOST, REDIRECT_PORT, REDIRECT_URI } from '../src/settings.ts';
+} from '../src/mqtt/commands.js';
+import { linkInteractive } from './cliLink.js';
 
 function ts(): string {
   return new Date().toISOString().slice(11, 23);
 }
 function log(msg: string): void {
   stdout.write(`[${ts()}] ${msg}\n`);
-}
-
-/** Run the PKCE authorize flow: loopback auto-capture OR pasted code. */
-async function link(clientId: string, auth: AuthSession): Promise<void> {
-  const { verifier, challenge } = generatePkcePair();
-  const state = Math.random().toString(36).slice(2);
-  // YOTO_SCOPES overrides the default scope set — useful when your OAuth app
-  // hasn't been granted one of them (e.g. family:device-status:view), which
-  // surfaces as access_denied "scopes that have not been pre-approved".
-  const scope = process.env.YOTO_SCOPES?.trim() || undefined;
-  const url = buildAuthorizeUrl({ clientId, challenge, state, scope });
-  if (scope) {
-    log(`Using custom scopes: ${scope}`);
-  }
-
-  log('Not linked yet. Open this URL in a browser and sign in to Yoto:\n');
-  stdout.write(`  ${url}\n\n`);
-  log(`Waiting for the redirect to ${REDIRECT_URI} …`);
-  log('(If your browser is on another machine, copy the `code` from the failed');
-  log(' callback page and paste it here, then press Enter.)');
-
-  const code = await captureCode(state);
-  await auth.linkWithCode(code, verifier);
-}
-
-/** Race a loopback HTTP listener against a pasted-code prompt. */
-function captureCode(expectedState: string): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    let settled = false;
-    const finish = (code: string): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      server.close();
-      rl.close();
-      resolve(code);
-    };
-
-    const server = createServer((req, res) => {
-      const u = new URL(req.url ?? '/', `http://${REDIRECT_HOST}:${REDIRECT_PORT}`);
-      const code = u.searchParams.get('code');
-      const returnedState = u.searchParams.get('state');
-      const oauthError = u.searchParams.get('error');
-      if (oauthError) {
-        const desc = u.searchParams.get('error_description') ?? '';
-        res.writeHead(400, { 'Content-Type': 'text/html' });
-        res.end(`<h2>Yoto sign-in failed: ${oauthError}</h2><p>${desc}</p>`);
-        log(`OAuth error: ${oauthError} — ${desc}`);
-        if (/pre-approved/i.test(desc)) {
-          log('Hint: enable that scope on your app in the Yoto dashboard, OR set');
-          log('YOTO_SCOPES to a reduced set (drop the unapproved one) and retry.');
-        }
-        server.close();
-        rl.close();
-        reject(new Error(`OAuth ${oauthError}: ${desc}`));
-        return;
-      }
-      if (!code) {
-        res.writeHead(404).end('no code');
-        return;
-      }
-      if (returnedState && returnedState !== expectedState) {
-        res.writeHead(400).end('state mismatch');
-        return;
-      }
-      res.writeHead(200, { 'Content-Type': 'text/html' });
-      res.end('<h2>Yoto linked.</h2><p>You can close this tab and return to the terminal.</p>');
-      log('Received authorization code via loopback.');
-      finish(code);
-    });
-    server.on('error', (err) => {
-      log(`loopback listener unavailable (${(err as Error).message}); paste the code instead.`);
-    });
-    server.listen(REDIRECT_PORT, REDIRECT_HOST);
-
-    const rl = readline.createInterface({ input: stdin, output: stdout });
-    rl.question('Paste code (or full redirect URL): ')
-      .then((answer) => {
-        const trimmed = answer.trim();
-        if (!trimmed) {
-          return;
-        }
-        let code = trimmed;
-        if (trimmed.includes('code=')) {
-          try {
-            code = new URL(trimmed).searchParams.get('code') ?? trimmed;
-          } catch {
-            code = trimmed.split('code=')[1]?.split('&')[0] ?? trimmed;
-          }
-        }
-        finish(code);
-      })
-      .catch(reject);
-  });
 }
 
 function pickDevice(devices: Device[]): Device | undefined {
@@ -167,7 +70,7 @@ async function main(): Promise<void> {
 
   const auth = new AuthSession(clientId, TokenStore.spikeDefault(), log);
   if (!auth.isLinked) {
-    await link(clientId, auth);
+    await linkInteractive(clientId, auth, log);
   } else {
     log('Found stored tokens; refreshing proactively if needed.');
     await auth.getAccessToken(); // forces rotation if near expiry

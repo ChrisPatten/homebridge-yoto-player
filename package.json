@@ -1,27 +1,48 @@
 {
   "name": "homebridge-yoto-player",
   "version": "0.0.0",
-  "description": "Expose Yoto players to HomeKit via Homebridge (M1 spike — standalone, no Homebridge yet)",
+  "description": "Expose Yoto players to HomeKit via Homebridge",
   "license": "Apache-2.0",
   "type": "module",
-  "private": true,
+  "main": "dist/index.js",
+  "exports": {
+    ".": "./dist/index.js"
+  },
   "engines": {
-    "node": ">=20"
+    "node": "^20 || ^22 || ^24",
+    "homebridge": "^2.0.0"
   },
   "scripts": {
+    "build": "tsc",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
     "spike": "node --env-file-if-exists=.env --import tsx scripts/spike.ts",
-    "typecheck": "tsc --noEmit"
+    "link": "node --env-file-if-exists=.env --import tsx scripts/link.ts",
+    "prepublishOnly": "npm run build"
   },
   "keywords": [
     "homebridge-plugin",
     "yoto"
   ],
+  "files": [
+    "dist",
+    "config.schema.json"
+  ],
   "dependencies": {
     "mqtt": "^5.10.0"
   },
+  "peerDependencies": {
+    "homebridge": "^2.0.0"
+  },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "eslint": "^9.17.0",
+    "homebridge": "^2.0.0",
     "tsx": "^4.19.0",
-    "typescript": "^5.6.0"
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.18.0",
+    "vitest": "^2.1.0"
   }
 }

@@ -1,0 +1,15 @@
+{
+  "playbackStatus": "playing",
+  "volume": "8",
+  "volumeMax": "16",
+  "position": "42",
+  "trackLength": "318",
+  "trackTitle": "Chapter 1",
+  "chapterTitle": "The Boy Who Lived",
+  "cardId": "a65a1",
+  "source": "card",
+  "sleepTimerActive": "false",
+  "sleepTimerSeconds": "0",
+  "streaming": "false",
+  "eventUtc": 1781268817
+}

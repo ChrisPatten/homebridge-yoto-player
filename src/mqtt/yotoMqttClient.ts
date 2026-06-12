@@ -17,7 +17,9 @@ import { randomUUID } from 'node:crypto';
 import {
   BROKER_URL,
   MQTT_AUTHORIZER,
-} from '../settings.ts';
+  TOKEN_REFRESH_BUFFER_SECONDS,
+} from '../settings.js';
+import { jwtExpiry } from '../auth/oauthClient.js';
 import {
   type CommandResponse,
   type DeviceTelemetry,
@@ -25,7 +27,7 @@ import {
   parseEvents,
   parseResponse,
   parseStatus,
-} from './events.ts';
+} from './events.js';
 
 export interface TokenProvider {
   getAccessToken(): Promise<string>;
@@ -62,7 +64,7 @@ interface Pending {
  * So we correlate a response to a pending command by matching ANY of these
  * candidate spellings against the response keys (ignoring "req_body").
  */
-function candidateKeys(subtopic: string, resource: string): string[] {
+export function candidateKeys(subtopic: string, resource: string): string[] {
   const parts = subtopic.split('/');
   return [
     ...new Set([
@@ -85,6 +87,7 @@ export class YotoMqttClient {
   private readonly pending = new Map<string, Pending>();
   private reconnectAttempt = 0;
   private reconnectTimer: NodeJS.Timeout | null = null;
+  private tokenTimer: NodeJS.Timeout | null = null;
   private closed = false;
   private lastState: 'connected' | 'offline' | 'init' = 'init';
 
@@ -93,6 +96,13 @@ export class YotoMqttClient {
     private readonly auth: TokenProvider,
     private readonly handlers: YotoMqttHandlers,
     private readonly log: (msg: string) => void = () => {},
+    /**
+     * Topics (relative to `device/{id}/`) to subscribe on connect. Defaults to
+     * the wildcard `#` for the M1 spike's raw-topic discovery; the plugin passes
+     * the canonical `['data/events','data/status','response']` set (M1-FINDINGS
+     * Q2) to drop reportplay noise and our own command echoes.
+     */
+    private readonly options: { subscriptions?: string[] } = {},
   ) {}
 
   private topic(suffix: string): string {
@@ -125,8 +135,8 @@ export class YotoMqttClient {
     client.on('connect', () => {
       this.reconnectAttempt = 0;
       this.transition('connected', 'MQTT connected');
-      // Wildcard subscribe: discover every topic the firmware publishes.
-      client.subscribe(this.topic('#'), { qos: 0 }, (err) => {
+      const subs = (this.options.subscriptions ?? ['#']).map((s) => this.topic(s));
+      client.subscribe(subs, { qos: 0 }, (err) => {
         if (err) {
           this.log(`subscribe error: ${err.message}`);
         }
@@ -134,6 +144,8 @@ export class YotoMqttClient {
       // Prime state on every (re)connect (spec §6.2).
       this.publishRaw(this.topic('command/events/request'), {});
       this.publishRaw(this.topic('command/status/request'), {});
+      // Cycle the connection with a fresh token before this JWT expires.
+      this.scheduleTokenCycle(token);
       this.handlers.onConnect?.();
     });
 
@@ -162,9 +174,46 @@ export class YotoMqttClient {
     }
   }
 
+  /**
+   * Proactively cycle the connection shortly before the access token expires
+   * (spec §6.2). The broker password is a short-lived JWT, so we reconnect with
+   * a freshly minted token rather than waiting for a broker-side auth drop.
+   *
+   * Q5 (the exact broker behavior at expiry) is still open — this is a
+   * conservative default; tune the buffer once the spike resolves Q5.
+   */
+  private scheduleTokenCycle(token: string): void {
+    if (this.tokenTimer) {
+      clearTimeout(this.tokenTimer);
+      this.tokenTimer = null;
+    }
+    const exp = jwtExpiry(token);
+    if (exp === null) {
+      return;
+    }
+    const now = Math.floor(Date.now() / 1000);
+    const delay = Math.max(5_000, (exp - now - TOKEN_REFRESH_BUFFER_SECONDS) * 1000);
+    this.tokenTimer = setTimeout(() => {
+      this.tokenTimer = null;
+      if (this.closed) {
+        return;
+      }
+      this.log('cycling MQTT connection ahead of access-token expiry');
+      this.cleanupClient();
+      this.openConnection().catch((err) => {
+        this.log(`token-cycle reconnect failed: ${(err as Error).message}`);
+        this.scheduleReconnect();
+      });
+    }, delay);
+  }
+
   private scheduleReconnect(): void {
     if (this.closed || this.reconnectTimer) {
       return;
+    }
+    if (this.tokenTimer) {
+      clearTimeout(this.tokenTimer);
+      this.tokenTimer = null;
     }
     const exp = Math.min(
       RECONNECT_CAP_MS,
@@ -269,6 +318,10 @@ export class YotoMqttClient {
   }
 
   private cleanupClient(): void {
+    if (this.tokenTimer) {
+      clearTimeout(this.tokenTimer);
+      this.tokenTimer = null;
+    }
     if (this.client) {
       this.client.removeAllListeners();
       this.client.end(true);
@@ -282,6 +335,10 @@ export class YotoMqttClient {
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
+    }
+    if (this.tokenTimer) {
+      clearTimeout(this.tokenTimer);
+      this.tokenTimer = null;
     }
     for (const p of this.pending.values()) {
       clearTimeout(p.timer);

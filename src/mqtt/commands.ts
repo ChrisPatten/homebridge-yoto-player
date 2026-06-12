@@ -9,8 +9,8 @@
  *
  * NOTE: there is deliberately no bluetooth command. (CLAUDE.md #3)
  */
-import { toDeviceVolume } from './events.ts';
-import type { YotoMqttClient } from './yotoMqttClient.ts';
+import { toDeviceVolume } from './events.js';
+import type { YotoMqttClient } from './yotoMqttClient.js';
 
 /** Card start URI from a yoto.io share id. (spec §6.7) */
 function cardUri(cardId: string): string {
