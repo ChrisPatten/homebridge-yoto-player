@@ -14,4 +14,6 @@ export interface YotoPlayerAccessoryLike {
   applyEvents(e: PlaybackEvents): void;
   applyStatus(s: DeviceTelemetry): void;
   setOnline(online: boolean): void;
+  /** Demote to offline if no heartbeat within staleMs (status-poll liveness). */
+  sweep(staleMs: number): void;
 }

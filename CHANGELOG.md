@@ -6,6 +6,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- **Player presence no longer derived from the MQTT socket.** The AWS IoT broker
+  accepts our connection even for a powered-off player, so `connect` was wrongly
+  reported as "online" — and SET handlers then published to a dead device and
+  timed out after 5s instead of failing fast. Presence is now evidence-based
+  (REST discovery's `online` flag, which had been ignored, plus real device
+  pushes as a heartbeat with a status-poll staleness sweep). Offline players now
+  reject control immediately as *Not Responding*. New pure `Liveness` tracker
+  with unit tests.
+
 ### Added
 - **M2 — Homebridge platform skeleton.** The plugin now registers as a dynamic
   platform (`YotoPlayer`):

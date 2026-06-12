@@ -29,6 +29,7 @@ import {
   stop,
 } from '../mqtt/commands.js';
 import type { YotoPlatform } from '../platform.js';
+import { Liveness } from './liveness.js';
 import { MediaState, toCurrentMediaState } from './playerState.js';
 
 interface PlayerCache {
@@ -45,7 +46,12 @@ const PLAY_SWITCH_SUBTYPE = 'play';
 export class YotoPlayerAccessory {
   private readonly cache: PlayerCache = {};
   private client: YotoMqttClient | null = null;
-  private online = false;
+  /**
+   * Presence is evidence-based, NOT "is our broker socket up?". The broker
+   * accepts our connection even for a powered-off player, so online is driven by
+   * real device pushes + REST discovery, never by MQTT `connect`. (risk #2)
+   */
+  private readonly liveness = new Liveness();
   /** HomeKit volume (0–100) captured at mute, to restore on unmute. */
   private mutedFromVolume: number | null = null;
 
@@ -134,6 +140,7 @@ export class YotoPlayerAccessory {
   // --- inbound MQTT state (one-way push) ---------------------------------
 
   applyEvents(e: PlaybackEvents): void {
+    this.setOnline(true); // a push from the device is proof it's reachable
     if (e.playbackStatus !== undefined) {
       this.cache.playbackStatus = e.playbackStatus;
     }
@@ -147,6 +154,7 @@ export class YotoPlayerAccessory {
   }
 
   applyStatus(s: DeviceTelemetry): void {
+    this.setOnline(true); // a push from the device is proof it's reachable
     const { Service, Characteristic } = this.platform;
     if (s.fwVersion && s.fwVersion !== this.cache.fwVersion) {
       this.cache.fwVersion = s.fwVersion;
@@ -164,12 +172,36 @@ export class YotoPlayerAccessory {
   }
 
   setOnline(online: boolean): void {
-    if (this.online === online) {
-      return;
-    }
-    this.online = online;
     // One line per transition (CLAUDE.md #4). When offline, GET handlers throw
     // SERVICE_COMMUNICATION_FAILURE so only this accessory shows Not Responding.
+    if (online ? this.liveness.heard() : this.liveness.lost()) {
+      this.logPresence(online);
+    }
+  }
+
+  /**
+   * Seed/refresh presence from a REST discovery record. Discovery's `online`
+   * field is the authoritative cloud view (the MQTT `connect` event is NOT — the
+   * broker accepts us regardless of whether the player is powered on). It's slow
+   * (one poll interval), so the MQTT heartbeat refines it in between; `undefined`
+   * leaves presence entirely to the heartbeat.
+   */
+  applyDiscovery(device: Device): void {
+    if (device.online === true) {
+      this.setOnline(true);
+    } else if (device.online === false) {
+      this.setOnline(false);
+    }
+  }
+
+  /** Demote to Not Responding if no heartbeat within `staleMs` (manager poll). */
+  sweep(staleMs: number): void {
+    if (this.liveness.sweep(staleMs)) {
+      this.logPresence(false);
+    }
+  }
+
+  private logPresence(online: boolean): void {
     this.platform.log.info(`${this.displayName} is ${online ? 'online' : 'offline'}`);
   }
 
@@ -261,7 +293,7 @@ export class YotoPlayerAccessory {
 
   /** Run a synchronous GET, or throw Not Responding when the player is offline. */
   private guard<T>(read: () => T): T {
-    if (!this.online) {
+    if (!this.liveness.online) {
       throw new this.platform.api.hap.HapStatusError(
         this.platform.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
       );
@@ -270,7 +302,7 @@ export class YotoPlayerAccessory {
   }
 
   private requireClient(): YotoMqttClient {
-    if (!this.client || !this.online) {
+    if (!this.client || !this.liveness.online) {
       throw new this.platform.api.hap.HapStatusError(
         this.platform.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
       );

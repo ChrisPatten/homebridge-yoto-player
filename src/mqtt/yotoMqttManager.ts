@@ -20,6 +20,7 @@ export interface ManagedPlayer {
 
 export class YotoMqttManager {
   private readonly clients = new Map<string, YotoMqttClient>();
+  private readonly accessories = new Map<string, YotoPlayerAccessoryLike>();
   private statusTimer: NodeJS.Timeout | null = null;
   private stopped = false;
 
@@ -45,7 +46,10 @@ export class YotoMqttManager {
       deviceId,
       this.auth,
       {
-        onConnect: () => accessory.setOnline(true),
+        // NOTE: no onConnect→online. The broker accepts our socket regardless of
+        // whether the player is powered on, so `connect` is not presence (risk
+        // #2). Presence comes from device pushes (onEvents/onStatus mark online)
+        // + discovery; a closed socket means we genuinely can't reach it.
         onOffline: () => accessory.setOnline(false),
         onEvents: (e) => accessory.applyEvents(e),
         onStatus: (s) => accessory.applyStatus(s),
@@ -58,6 +62,7 @@ export class YotoMqttManager {
     );
     accessory.attachClient(client);
     this.clients.set(deviceId, client);
+    this.accessories.set(deviceId, accessory);
     client.start().catch((err) => {
       this.log(`MQTT start failed for ${deviceId}: ${(err as Error).message}`);
     });
@@ -69,14 +74,19 @@ export class YotoMqttManager {
       return;
     }
     this.clients.delete(deviceId);
+    this.accessories.delete(deviceId);
     await client.stop().catch(() => {});
   }
 
   private startStatusPoll(): void {
-    // data/status is never pushed spontaneously (spec §6.2) — poll it.
+    // data/status is never pushed spontaneously (spec §6.2) — poll it. A live
+    // player answers in ~150ms, so a missed answer is the offline signal: after
+    // requesting, sweep any accessory we haven't heard from within the window.
+    const staleMs = this.statusRequestSeconds * 1500;
     this.statusTimer = setInterval(() => {
-      for (const client of this.clients.values()) {
+      for (const [deviceId, client] of this.clients) {
         client.request('status/request');
+        this.accessories.get(deviceId)?.sweep(staleMs);
       }
     }, this.statusRequestSeconds * 1000);
   }
@@ -89,6 +99,7 @@ export class YotoMqttManager {
     }
     const clients = [...this.clients.values()];
     this.clients.clear();
+    this.accessories.clear();
     await Promise.allSettled(clients.map((c) => c.stop()));
   }
 
