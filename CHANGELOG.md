@@ -24,6 +24,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     the custom UI lands in M4.
 - vitest unit tests locking the M1 findings (volume scaling, response-key
   matching, payload parsers) plus media-state mapping and accessory pruning.
+- README with installation, configuration, and account-linking instructions.
 
 ### Changed
 - Build migrated from tsx no-build to ESM compiled to `dist/` (NodeNext);
