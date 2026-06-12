@@ -110,6 +110,9 @@ export class YotoPlayerAccessory {
       this.playSwitch =
         this.accessory.getServiceById(Service.Switch, PLAY_SWITCH_SUBTYPE) ??
         this.accessory.addService(Service.Switch, `${this.displayName} Play`, PLAY_SWITCH_SUBTYPE);
+      // ConfiguredName isn't in HAP's Switch definition, so declare it optional
+      // first — otherwise Homebridge logs a warning on every launch.
+      this.playSwitch.addOptionalCharacteristic(Characteristic.ConfiguredName);
       this.playSwitch.setCharacteristic(Characteristic.ConfiguredName, `${this.displayName} Play`);
       this.playSwitch
         .getCharacteristic(Characteristic.On)

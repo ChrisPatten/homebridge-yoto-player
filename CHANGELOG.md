@@ -21,6 +21,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now treated as offline (kept and shown Not Responding); the only thing that
   unregisters an accessory is the user's `ignoredDevices` list. The removal log
   line now states the real reason instead of "no longer on the account".
+- Silenced the `Configured Name` startup warning on the Play switch by declaring
+  the characteristic optional before setting it.
 
 ### Added
 - **M2 — Homebridge platform skeleton.** The plugin now registers as a dynamic
