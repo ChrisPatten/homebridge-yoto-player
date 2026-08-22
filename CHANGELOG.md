@@ -7,6 +7,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+- **Play switch now reflects real playback state instead of always showing Off.**
+  `data/events` only pushes on a playback *change*, never a snapshot on
+  connect/reconnect, so a player already playing when Homebridge started had no
+  way to ever update the switch — it stayed Off until the next real transition
+  (manually toggling it only forced the optimistic SET path, not a true read).
+  `data/status`'s `playingStatus` field, already parsed but previously unused,
+  is now reconciled into the cached playback state on every status poll
+  (`applyStatus`), which reliably answers within ~150ms of connecting. The
+  reconciliation only overrides when the coarse playing/not-playing bit
+  actually disagrees, so an explicit `stopped` isn't clobbered into `paused`.
 - **Player presence no longer derived from the MQTT socket.** The AWS IoT broker
   accepts our connection even for a powered-off player, so `connect` was wrongly
   reported as "online" — and SET handlers then published to a dead device and
