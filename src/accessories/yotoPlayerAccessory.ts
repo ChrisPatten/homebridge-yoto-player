@@ -30,7 +30,7 @@ import {
 } from '../mqtt/commands.js';
 import type { YotoPlatform } from '../platform.js';
 import { Liveness } from './liveness.js';
-import { MediaState, toCurrentMediaState } from './playerState.js';
+import { MediaState, reconcilePlaybackStatus, toCurrentMediaState } from './playerState.js';
 
 interface PlayerCache {
   playbackStatus?: string;
@@ -159,6 +159,14 @@ export class YotoPlayerAccessory {
   applyStatus(s: DeviceTelemetry): void {
     this.setOnline(true); // a push from the device is proof it's reachable
     const { Service, Characteristic } = this.platform;
+    // data/events only pushes on a CHANGE, never a snapshot (see
+    // reconcilePlaybackStatus doc) — data/status is our only reliable,
+    // periodically-refreshed source of current playback truth.
+    const reconciled = reconcilePlaybackStatus(this.cache.playbackStatus, s.playingStatus);
+    if (reconciled !== this.cache.playbackStatus) {
+      this.cache.playbackStatus = reconciled;
+      this.pushPlaybackCharacteristics();
+    }
     if (s.fwVersion && s.fwVersion !== this.cache.fwVersion) {
       this.cache.fwVersion = s.fwVersion;
       this.accessory
